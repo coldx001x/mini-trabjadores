@@ -3,13 +3,27 @@ package mw;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.Arm;
 
 public class WorkerModel extends BipedEntityModel<WorkerEntity> {
   public WorkerModel(ModelPart root) { super(root); }
 
+  @Override public void setArmAngle(Arm arm, MatrixStack matrices) {
+    super.setArmAngle(arm, matrices);
+    matrices.translate(0f, -0.25f, 0f); // brazos cortos: sube la herramienta a la mano
+  }
+
   @Override public void setAngles(WorkerEntity e, float limbAngle, float limbDistance,
       float age, float headYaw, float headPitch) {
     super.setAngles(e, limbAngle, limbDistance, age, headYaw, headPitch);
+    // cuerpo compacto: recoloca las articulaciones
+    head.pivotY = 9f;
+    body.pivotY = 9f;
+    rightArm.setPivot(-6f, 10.5f, 0f);
+    leftArm.setPivot(6f, 10.5f, 0f);
+    rightLeg.setPivot(-2.5f, 17f, 0f);
+    leftLeg.setPivot(2.5f, 17f, 0f);
     if (!e.isWorking()) return;
     float s = MathHelper.sin(age * 0.6f);
     switch (e.job()) {
