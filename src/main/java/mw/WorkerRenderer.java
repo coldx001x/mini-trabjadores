@@ -7,7 +7,7 @@ import net.minecraft.util.Identifier;
 
 public class WorkerRenderer extends BipedEntityRenderer<WorkerEntity, BipedEntityModel<WorkerEntity>> {
   public WorkerRenderer(EntityRendererFactory.Context ctx) {
-    super(ctx, new BipedEntityModel<>(ctx.getPart(EntityModelLayers.PLAYER)), 0.25f);
+    super(ctx, new WorkerModel(ctx.getPart(EntityModelLayers.PLAYER)), 0.25f);
   }
 
   @Override protected void scale(WorkerEntity entity, MatrixStack matrices, float amount) {

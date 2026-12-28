@@ -1,7 +1,18 @@
 package mw;
 
+import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.FoodComponent;
 import net.minecraft.entity.*;
 import net.minecraft.entity.ai.goal.*;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.data.*;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.inventory.Inventories;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.collection.DefaultedList;
 import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.SimpleInventory;
@@ -15,32 +26,67 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
 public class WorkerEntity extends PathAwareEntity {
-  public final SimpleInventory inventory = new SimpleInventory(27);
+  // 0 = herramienta, 1 = comida, 2..28 = almacén
+  public final SimpleInventory inventory = new SimpleInventory(29);
+  private static final TrackedData<Boolean> WORKING =
+      DataTracker.registerData(WorkerEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
   public BlockPos home;
 
   public WorkerEntity(EntityType<? extends PathAwareEntity> type, World world) {
     super(type, world);
     setPersistent();
     setEquipmentDropChance(EquipmentSlot.MAINHAND, 0f);
+    setEquipmentDropChance(EquipmentSlot.OFFHAND, 0f);
   }
+
+  @Override protected void initDataTracker(DataTracker.Builder builder) {
+    super.initDataTracker(builder);
+    builder.add(WORKING, false);
+  }
+
+  public boolean isWorking() { return dataTracker.get(WORKING); }
+  public void setWorking(boolean value) { dataTracker.set(WORKING, value); }
 
   public String job() { return Registries.ENTITY_TYPE.getId(getType()).getPath(); }
 
-  public ItemStack findTool() {
+  public boolean isTool(ItemStack stack) {
     TagKey<net.minecraft.item.Item> tag = switch (job()) {
       case "minero" -> ItemTags.PICKAXES;
       case "granjero" -> ItemTags.HOES;
       default -> ItemTags.AXES;
     };
-    for (int i = 0; i < inventory.size(); i++)
-      if (inventory.getStack(i).isIn(tag)) return inventory.getStack(i);
-    return ItemStack.EMPTY;
+    return stack.isIn(tag);
+  }
+
+  public ItemStack findTool() {
+    ItemStack stack = inventory.getStack(0);
+    return isTool(stack) ? stack : ItemStack.EMPTY;
   }
 
   public boolean hasSpace() {
-    for (int i = 0; i < inventory.size(); i++)
+    for (int i = 2; i < inventory.size(); i++)
       if (inventory.getStack(i).isEmpty()) return true;
     return false;
+  }
+
+  public ItemStack store(ItemStack stack) {
+    ItemStack rest = stack.copy();
+    // primero completa montones, luego usa huecos vacíos (solo el almacén)
+    for (int i = 2; i < inventory.size() && !rest.isEmpty(); i++) {
+      ItemStack slot = inventory.getStack(i);
+      if (!slot.isEmpty() && ItemStack.areItemsAndComponentsEqual(slot, rest)) {
+        int n = Math.min(rest.getCount(), slot.getMaxCount() - slot.getCount());
+        slot.increment(n);
+        rest.decrement(n);
+      }
+    }
+    for (int i = 2; i < inventory.size() && !rest.isEmpty(); i++)
+      if (inventory.getStack(i).isEmpty()) {
+        inventory.setStack(i, rest.copy());
+        rest.setCount(0);
+      }
+    inventory.markDirty();
+    return rest;
   }
 
   @Override protected void initGoals() {
@@ -53,8 +99,22 @@ public class WorkerEntity extends PathAwareEntity {
     super.tick();
     if (!getWorld().isClient) {
       if (home == null) home = getBlockPos();
-      if (age % 20 == 0) equipStack(EquipmentSlot.MAINHAND, findTool().copy());
+      if (age % 10 == 0) {
+        equipStack(EquipmentSlot.MAINHAND, findTool().copy());
+        equipStack(EquipmentSlot.OFFHAND, inventory.getStack(1).copy());
+      }
+      if (age % 40 == 0 && getHealth() < getMaxHealth()) eat();
     }
+  }
+
+  private void eat() {
+    ItemStack stack = inventory.getStack(1);
+    FoodComponent food = stack.get(DataComponentTypes.FOOD);
+    if (food == null) return;
+    heal(food.nutrition());
+    stack.decrement(1);
+    inventory.markDirty();
+    playSound(SoundEvents.ENTITY_GENERIC_EAT, 0.6f, 1.4f);
   }
 
   @Override protected ActionResult interactMob(PlayerEntity player, Hand hand) {
@@ -64,9 +124,13 @@ public class WorkerEntity extends PathAwareEntity {
       dropStack(new ItemStack(Mod.ITEMS.get(job())));
       discard();
     } else {
-      player.openHandledScreen(new SimpleNamedScreenHandlerFactory(
-          (syncId, playerInv, p) -> GenericContainerScreenHandler.createGeneric9x3(syncId, playerInv, inventory),
-          getDisplayName()));
+      player.openHandledScreen(new ExtendedScreenHandlerFactory<Integer>() {
+        @Override public Integer getScreenOpeningData(ServerPlayerEntity p) { return getId(); }
+        @Override public Text getDisplayName() { return WorkerEntity.this.getDisplayName(); }
+        @Override public ScreenHandler createMenu(int syncId, PlayerInventory playerInv, PlayerEntity p) {
+          return new WorkerScreenHandler(syncId, playerInv, WorkerEntity.this);
+        }
+      });
     }
     return ActionResult.CONSUME;
   }
@@ -78,13 +142,28 @@ public class WorkerEntity extends PathAwareEntity {
 
   @Override public void writeCustomDataToNbt(NbtCompound nbt) {
     super.writeCustomDataToNbt(nbt);
-    nbt.put("Inventory", inventory.toNbtList(getRegistryManager()));
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
+    for (int i = 0; i < 29; i++) items.set(i, inventory.getStack(i));
+    Inventories.writeNbt(nbt, items, getRegistryManager());
     if (home != null) nbt.putLong("Home", home.asLong());
   }
 
   @Override public void readCustomDataFromNbt(NbtCompound nbt) {
     super.readCustomDataFromNbt(nbt);
-    inventory.readNbtList(nbt.getList("Inventory", NbtElement.COMPOUND_TYPE), getRegistryManager());
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
+    Inventories.readNbt(nbt, items, getRegistryManager());
+    for (int i = 0; i < 29; i++) inventory.setStack(i, items.get(i));
+    // objetos guardados con la versión 2
+    for (NbtElement e : nbt.getList("Inventory", NbtElement.COMPOUND_TYPE))
+      ItemStack.fromNbt(getRegistryManager(), e).ifPresent(old -> {
+        if (isTool(old) && inventory.getStack(0).isEmpty()) inventory.setStack(0, old);
+        else store(old);
+      });
+    var health = getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
+    if (health != null && health.getBaseValue() < 40) {
+      health.setBaseValue(40);
+      setHealth(40);
+    }
     if (nbt.contains("Home")) home = BlockPos.fromLong(nbt.getLong("Home"));
   }
 }
