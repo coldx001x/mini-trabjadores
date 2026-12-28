@@ -30,7 +30,36 @@ public class WorkerScreen extends HandledScreen<WorkerScreenHandler> {
       "..##########..",".############.",".############.",".############.",".############.",".############.",
       "..##########..","..##########..","...###..###...",".............."};
 
+  private static final String[] SHOVEL = {"..............",".........###..","........#####.",".......######.",
+      ".......#####..","......#####...",".......###....",".....###......","....###.......","...###........",
+      "..###.........",".###..........",".##...........",".............."};
+  private static final String[] BONE = {"..............","..........##..",".........####.","........#####.",
+      "........###...",".......###....","......###.....",".....###......","....###.......","..#####.......",
+      ".#####........",".####.........","..##..........",".............."};
   private ButtonWidget mode;
+
+  private Filters.Entry[] filters() { return Filters.of(job()); }
+
+  private int filterAt(double mouseX, double mouseY) {
+    for (int i = 0; i < filters().length; i++) {
+      int fx = x + backgroundWidth + 6 + i % 2 * 20, fy = y + 18 + i / 2 * 20;
+      if (mouseX >= fx && mouseX < fx + 18 && mouseY >= fy && mouseY < fy + 18) return i;
+    }
+    return -1;
+  }
+
+  @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    int i = filterAt(mouseX, mouseY);
+    if (i >= 0) {
+      client.interactionManager.clickButton(handler.syncId, 10 + i);
+      return true;
+    }
+    return super.mouseClicked(mouseX, mouseY, button);
+  }
+
+  @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    return filterAt(mouseX, mouseY) >= 0 || super.mouseReleased(mouseX, mouseY, button);
+  }
 
   public WorkerScreen(WorkerScreenHandler handler, PlayerInventory inv, Text title) {
     super(handler, inv, title);
@@ -70,11 +99,28 @@ public class WorkerScreen extends HandledScreen<WorkerScreenHandler> {
     c.fill(x + 1, y + 1, x + backgroundWidth - 1, y + backgroundHeight - 1, 0xFF555555);
     c.fill(x + 1, y + 1, x + backgroundWidth - 3, y + backgroundHeight - 3, 0xFFFFFFFF);
     c.fill(x + 3, y + 3, x + backgroundWidth - 3, y + backgroundHeight - 3, 0xFFC6C6C6);
-    for (Slot s : handler.slots) sunken(c, x + s.x, y + s.y, x + s.x + 16, y + s.y + 16, 0xFF8B8B8B);
+    for (Slot s : handler.slots) if (s.isEnabled()) sunken(c, x + s.x, y + s.y, x + s.x + 16, y + s.y + 16, 0xFF8B8B8B);
 
     String[] toolShape = switch (job()) { case "granjero" -> HOE; case "lenador" -> AXE; default -> PICK; };
     if (!handler.slots.get(0).hasStack()) ghost(c, toolShape, x + 9, y + 19);
     if (!handler.slots.get(1).hasStack()) ghost(c, APPLE, x + 9, y + 55);
+
+    if (job().equals("minero") && !handler.slots.get(29).hasStack()) ghost(c, SHOVEL, x + 9, y + 37);
+    if (job().equals("granjero") && !handler.slots.get(30).hasStack()) ghost(c, BONE, x + 9, y + 37);
+
+    // apartado de filtros, a la derecha del menú
+    if (filters().length > 0 && handler.worker != null) {
+      int px = x + backgroundWidth + 2, h = 22 + (filters().length + 1) / 2 * 20;
+      c.fill(px, y, px + 46, y + h, 0xFF000000);
+      c.fill(px + 1, y + 1, px + 45, y + h - 1, 0xFFC6C6C6);
+      c.drawText(textRenderer, "Filtro", px + 8, y + 6, 0x404040, false);
+      for (int i = 0; i < filters().length; i++) {
+        int fx = px + 4 + i % 2 * 20, fy = y + 18 + i / 2 * 20;
+        boolean on = handler.worker.allows(i);
+        sunken(c, fx + 1, fy + 1, fx + 17, fy + 17, on ? 0xFF6FAF5A : 0xFF7A4A4A);
+        c.drawItem(new ItemStack(filters()[i].icon()), fx + 1, fy + 1);
+      }
+    }
 
     // visor con degradado y resplandor del color del oficio
     int glow = switch (job()) { case "granjero" -> 0x7AA84A; case "lenador" -> 0xA8442A; default -> 0x4A78A8; };
@@ -142,6 +188,12 @@ public class WorkerScreen extends HandledScreen<WorkerScreenHandler> {
         tip(c, "Comida (curación)", mouseX, mouseY);
     }
     if (handler.worker == null) return;
+    int f = filterAt(mouseX, mouseY);
+    if (f >= 0) tip(c, filters()[f].name() + (handler.worker.allows(f) ? ": SÍ" : ": NO"), mouseX, mouseY);
+    if (job().equals("minero") && !handler.slots.get(29).hasStack()
+        && isPointWithinBounds(8, 36, 16, 16, mouseX, mouseY)) tip(c, "Pala", mouseX, mouseY);
+    if (job().equals("granjero") && !handler.slots.get(30).hasStack()
+        && isPointWithinBounds(8, 36, 16, 16, mouseX, mouseY)) tip(c, "Polvo de hueso", mouseX, mouseY);
     if (isPointWithinBounds(86, 20, 81, 18, mouseX, mouseY))
       tip(c, (int) Math.ceil(handler.worker.getHealth() / 2) + " / "
           + (int) (handler.worker.getMaxHealth() / 2) + " corazones", mouseX, mouseY);

@@ -3,23 +3,23 @@ package mw;
 import java.util.*;
 import net.minecraft.block.*;
 import net.minecraft.entity.ai.goal.Goal;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
+import net.minecraft.item.*;
 import net.minecraft.registry.RegistryKeys;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.registry.tag.*;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.util.hit.*;
+import net.minecraft.util.math.*;
+import net.minecraft.world.RaycastContext;
 
 public class WorkGoal extends Goal {
-  private static final TagKey<Block> ORES = TagKey.of(RegistryKeys.BLOCK, Mod.id("ores"));
+  private static final TagKey<Block> STONE = TagKey.of(RegistryKeys.BLOCK, Mod.id("minable"));
+  private static final TagKey<Block> SOFT = TagKey.of(RegistryKeys.BLOCK, Mod.id("soft"));
   private static final TagKey<Block> BUILDING = TagKey.of(RegistryKeys.BLOCK, Mod.id("building"));
-  private static final TagKey<Block> MINABLE = TagKey.of(RegistryKeys.BLOCK, Mod.id("minable"));
   private final WorkerEntity worker;
   private final Set<BlockPos> unreachable = new HashSet<>();
-  private BlockPos target;
+  private BlockPos target, digging;
   private int time, progress, cooldown;
 
   public WorkGoal(WorkerEntity worker) {
@@ -27,21 +27,41 @@ public class WorkGoal extends Goal {
     setControls(EnumSet.of(Control.MOVE, Control.LOOK));
   }
 
+  private BlockState at(BlockPos pos) { return worker.getWorld().getBlockState(pos); }
+
+  private ItemStack toolFor(BlockState state) {
+    if (worker.job().equals("minero") && state.isIn(BlockTags.SHOVEL_MINEABLE)) return worker.findShovel();
+    ItemStack tool = worker.findTool();
+    if (state.isToolRequired() && !tool.isSuitableFor(state)) return ItemStack.EMPTY;
+    return tool;
+  }
+
   private boolean valid(BlockPos pos) {
-    BlockState state = worker.getWorld().getBlockState(pos);
+    BlockState state = at(pos);
     return switch (worker.job()) {
-      case "minero" -> state.isIn(worker.oresOnly() ? ORES : MINABLE) && safeToMine(pos);
-      case "granjero" -> (state.getBlock() instanceof CropBlock crop && crop.isMature(state) && worker.hasSpace())
-          || (state.isAir() && worker.getWorld().getBlockState(pos.down()).isOf(Blocks.FARMLAND)
-              && seedSlot() >= 0);
-      default -> state.isIn(BlockTags.LOGS) && !isProtected(pos) && naturalTree(pos);
+      case "minero" -> {
+        int ore = Filters.find(Filters.ORES, state);
+        boolean wanted = ore >= 0 ? worker.allows(ore)
+            : !worker.oresOnly() && (state.isIn(STONE) || state.isIn(SOFT));
+        yield wanted && !toolFor(state).isEmpty() && safeToMine(pos);
+      }
+      case "granjero" -> {
+        if (worker.findTool().isEmpty()) yield false;
+        if (state.getBlock() instanceof CropBlock crop)
+          yield crop.isMature(state) ? worker.hasSpace() : hasBoneMeal();
+        yield state.isAir() && at(pos.down()).isOf(Blocks.FARMLAND) && seedSlot(null) >= 0;
+      }
+      default -> {
+        int wood = Filters.find(Filters.WOODS, state);
+        yield wood >= 0 && worker.allows(wood) && !worker.findTool().isEmpty()
+            && !isProtected(pos) && naturalTree(pos);
+      }
     };
   }
 
   private boolean isProtected(BlockPos pos) {
     ServerWorld world = (ServerWorld) worker.getWorld();
     if (Placed.get(world).has(pos)) return true;
-    // construcciones anteriores al mod: bloques de obra o con contenido a 2 bloques
     for (BlockPos p : BlockPos.iterate(pos.add(-2, -2, -2), pos.add(2, 2, 2))) {
       BlockState state = world.getBlockState(p);
       if (state.hasBlockEntity() || state.isIn(BUILDING)) return true;
@@ -56,37 +76,57 @@ public class WorkGoal extends Goal {
     return true;
   }
 
+  /** Bloque que se puede quitar para abrirse paso hasta un mineral. */
+  private boolean canTunnel(BlockPos pos) {
+    BlockState state = at(pos);
+    int ore = Filters.find(Filters.ORES, state);
+    boolean ok = ore >= 0 ? worker.allows(ore) : state.isIn(STONE) || state.isIn(SOFT);
+    return ok && !toolFor(state).isEmpty() && safeToMine(pos);
+  }
+
   private boolean naturalTree(BlockPos pos) {
     for (BlockPos p : BlockPos.iterate(pos.add(-2, 0, -2), pos.add(2, 7, 2))) {
-      BlockState state = worker.getWorld().getBlockState(p);
+      BlockState state = at(p);
       if (state.getBlock() instanceof LeavesBlock && !state.get(LeavesBlock.PERSISTENT)) return true;
     }
     return false;
   }
 
-  private int seedSlot() {
-    for (int i = 2; i < worker.inventory.size(); i++)
+  private int seedSlot(Block crop) {
+    for (int i = 2; i < 29; i++)
       if (worker.inventory.getStack(i).getItem() instanceof BlockItem item
-          && item.getBlock() instanceof CropBlock) return i;
+          && item.getBlock() instanceof CropBlock && (crop == null || item.getBlock() == crop)) return i;
     return -1;
+  }
+
+  /** Rellena la ranura de polvo de hueso con lo que haya en el almacén. */
+  private boolean hasBoneMeal() {
+    if (worker.inventory.getStack(30).isOf(Items.BONE_MEAL)) return true;
+    if (!worker.inventory.getStack(30).isEmpty()) return false;
+    for (int i = 2; i < 29; i++)
+      if (worker.inventory.getStack(i).isOf(Items.BONE_MEAL)) {
+        worker.inventory.setStack(30, worker.inventory.removeStack(i));
+        return true;
+      }
+    return false;
   }
 
   @Override public boolean canStart() {
     if (cooldown-- > 0 || worker.home == null) return false;
     cooldown = 20;
     double away = worker.getBlockPos().getSquaredDistance(worker.home);
-    if (away > 400) { // perdido o atascado lejos: vuelve a su puesto
+    if (away > 400) {
       worker.refreshPositionAndAngles(worker.home, worker.getYaw(), 0);
       return false;
     }
-    if (worker.findTool().isEmpty()) return false;
-    if (!worker.hasSpace() && !worker.job().equals("granjero")) return false;
-    int up = worker.job().equals("lenador") ? 6 : 1;
-    int down = worker.job().equals("minero") ? 2 : 0;
+    if (worker.findTool().isEmpty() && worker.findShovel().isEmpty()) return false;
+    boolean miner = worker.job().equals("minero");
+    int up = worker.job().equals("lenador") ? 6 : miner ? 3 : 1;
+    int down = miner ? 3 : 0;
     target = null;
     double best = Double.MAX_VALUE;
     for (BlockPos pos : BlockPos.iterate(worker.home.add(-8, -down, -8), worker.home.add(8, up, 8))) {
-      double d = pos.getSquaredDistance(worker.getBlockPos());
+      double d = worker.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
       if (d < best && !unreachable.contains(pos) && valid(pos)) {
         best = d;
         target = pos.toImmutable();
@@ -101,7 +141,8 @@ public class WorkGoal extends Goal {
     return target != null;
   }
 
-  @Override public void start() { time = 0; progress = 0; }
+  @Override public void start() { time = 0; progress = 0; digging = null; }
+
   @Override public void stop() {
     worker.getNavigation().stop();
     endAnimation();
@@ -110,59 +151,107 @@ public class WorkGoal extends Goal {
 
   private void endAnimation() {
     worker.setWorking(false);
-    if (target != null) worker.getWorld().setBlockBreakingInfo(worker.getId(), target, -1);
+    worker.held = ItemStack.EMPTY;
+    if (digging != null) worker.getWorld().setBlockBreakingInfo(worker.getId(), digging, -1);
+    digging = null;
   }
+
   @Override public boolean shouldRunEveryTick() { return true; }
   @Override public boolean shouldContinue() { return target != null && time < 200 && valid(target); }
+
+  /** Devuelve el bloque que toca romper ahora, o null si todavía debe acercarse. */
+  private BlockPos reachable() {
+    Vec3d eye = worker.getEyePos(), goal = Vec3d.ofCenter(target);
+    if (worker.job().equals("minero")) {
+      BlockHitResult hit = worker.getWorld().raycast(new RaycastContext(eye, goal,
+          RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, worker));
+      boolean miss = hit.getType() == HitResult.Type.MISS;
+      BlockPos first = miss ? target : hit.getBlockPos();
+      if (eye.distanceTo(miss ? goal : hit.getPos()) > 2.6) return null;
+      if (first.equals(target) || canTunnel(first)) return first;
+      unreachable.add(target);
+      target = null;
+      return null;
+    }
+    double dx = goal.x - worker.getX(), dz = goal.z - worker.getZ(), dy = target.getY() - worker.getY();
+    return dx * dx + dz * dz > 3.2 || dy > 6 || dy < -2 ? null : target;
+  }
 
   @Override public void tick() {
     if (target == null) return;
     time++;
-    double x = target.getX() + 0.5, z = target.getZ() + 0.5;
-    worker.getLookControl().lookAt(x, target.getY() + 0.5, z);
-    double dx = x - worker.getX(), dz = z - worker.getZ(), dy = target.getY() - worker.getY();
-    if (dx * dx + dz * dz > 3.2 || dy > 6 || dy < -2) {
-      worker.setWorking(false);
-      if (time % 10 == 1) worker.getNavigation().startMovingTo(x, target.getY(), z, 1.0);
+    worker.getLookControl().lookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
+    BlockPos now = reachable();
+    if (target == null) return;
+    if (now == null) {
+      endAnimation();
+      progress = 0;
+      if (time % 10 == 1) worker.getNavigation().startMovingTo(
+          target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.0);
       if (time >= 199) unreachable.add(target);
       return;
     }
     worker.getNavigation().stop();
+    if (!now.equals(digging)) {
+      endAnimation();
+      digging = now.toImmutable();
+      progress = 0;
+    }
+    BlockState state = at(digging);
+    worker.held = state.isAir() ? worker.findTool() : toolFor(state);
+    worker.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND, worker.held.copy());
     worker.setWorking(true);
-    BlockState state = worker.getWorld().getBlockState(target);
     if (progress % 6 == 0) {
       worker.swingHand(Hand.MAIN_HAND);
       worker.playSound(state.isAir() ? SoundEvents.ITEM_HOE_TILL
           : state.getSoundGroup().getHitSound(), 0.5f, 1f);
     }
     if (!state.isAir() && !worker.job().equals("granjero"))
-      worker.getWorld().setBlockBreakingInfo(worker.getId(), target, Math.min(9, progress / 3));
+      worker.getWorld().setBlockBreakingInfo(worker.getId(), digging, Math.min(9, progress / 3));
     if (++progress >= 30) {
-      harvest();
+      work(digging, state);
       endAnimation();
       target = null;
+      cooldown = 0;
     }
   }
 
-  private void harvest() {
+  private void work(BlockPos pos, BlockState state) {
     ServerWorld world = (ServerWorld) worker.getWorld();
-    BlockState state = world.getBlockState(target);
     if (state.isAir()) {
-      int slot = seedSlot();
+      int slot = seedSlot(null);
       if (slot >= 0 && worker.inventory.getStack(slot).getItem() instanceof BlockItem item) {
-        world.setBlockState(target, item.getBlock().getDefaultState());
+        world.setBlockState(pos, item.getBlock().getDefaultState());
         worker.inventory.getStack(slot).decrement(1);
         worker.inventory.markDirty();
       }
       return;
     }
-    ItemStack tool = worker.findTool();
-    List<ItemStack> drops = Block.getDroppedStacks(state, world, target, world.getBlockEntity(target), worker, tool);
-    if (state.getBlock() instanceof CropBlock crop) world.setBlockState(target, crop.withAge(0));
-    else world.breakBlock(target, false);
+    if (state.getBlock() instanceof CropBlock crop && !crop.isMature(state)) {
+      if (hasBoneMeal() && BoneMealItem.useOnFertilizable(worker.inventory.getStack(30), world, pos))
+        world.syncWorldEvent(1505, pos, 15);
+      return;
+    }
+    List<ItemStack> drops = Block.getDroppedStacks(state, world, pos, world.getBlockEntity(pos),
+        worker, toolFor(state));
+    if (state.getBlock() instanceof CropBlock crop) {
+      // replanta gastando una semilla de la cosecha o, si no hay, del almacén
+      boolean planted = false;
+      for (ItemStack drop : drops)
+        if (!planted && drop.getItem() instanceof BlockItem item && item.getBlock() == crop) {
+          drop.decrement(1);
+          planted = true;
+        }
+      if (!planted && seedSlot(crop) >= 0) {
+        worker.inventory.getStack(seedSlot(crop)).decrement(1);
+        planted = true;
+      }
+      world.setBlockState(pos, planted ? crop.withAge(0) : Blocks.AIR.getDefaultState());
+    } else world.breakBlock(pos, false);
     for (ItemStack drop : drops) {
+      if (drop.isEmpty()) continue;
       ItemStack rest = worker.store(drop);
-      if (!rest.isEmpty()) Block.dropStack(world, target, rest);
+      if (!rest.isEmpty()) Block.dropStack(world, pos, rest);
     }
   }
 }

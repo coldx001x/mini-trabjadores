@@ -28,11 +28,14 @@ import net.minecraft.world.World;
 
 public class WorkerEntity extends PathAwareEntity {
   // 0 = herramienta, 1 = comida, 2..28 = almacén
-  public final SimpleInventory inventory = new SimpleInventory(29);
+  public final SimpleInventory inventory = new SimpleInventory(31);
   private static final TrackedData<Boolean> WORKING =
       DataTracker.registerData(WorkerEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
   private static final TrackedData<Boolean> ORES_ONLY =
       DataTracker.registerData(WorkerEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+  private static final TrackedData<Integer> FILTER =
+      DataTracker.registerData(WorkerEntity.class, TrackedDataHandlerRegistry.INTEGER);
+  public ItemStack held = ItemStack.EMPTY;
   public BlockPos home;
 
   public WorkerEntity(EntityType<? extends PathAwareEntity> type, World world) {
@@ -45,11 +48,20 @@ public class WorkerEntity extends PathAwareEntity {
   @Override protected void initDataTracker(DataTracker.Builder builder) {
     super.initDataTracker(builder);
     builder.add(WORKING, false);
+    builder.add(FILTER, -1);
     builder.add(ORES_ONLY, true);
   }
 
   public boolean oresOnly() { return dataTracker.get(ORES_ONLY); }
   public void toggleOres() { dataTracker.set(ORES_ONLY, !oresOnly()); }
+  public boolean allows(int i) { return (dataTracker.get(FILTER) & (1 << i)) != 0; }
+  public void toggleFilter(int i) { dataTracker.set(FILTER, dataTracker.get(FILTER) ^ (1 << i)); }
+
+  public ItemStack findShovel() {
+    ItemStack stack = inventory.getStack(29);
+    return job().equals("minero") && stack.isIn(ItemTags.SHOVELS) ? stack : ItemStack.EMPTY;
+  }
+
   public boolean isWorking() { return dataTracker.get(WORKING); }
   public void setWorking(boolean value) { dataTracker.set(WORKING, value); }
 
@@ -70,7 +82,7 @@ public class WorkerEntity extends PathAwareEntity {
   }
 
   public boolean hasSpace() {
-    for (int i = 2; i < inventory.size(); i++)
+    for (int i = 2; i < 29; i++)
       if (inventory.getStack(i).isEmpty()) return true;
     return false;
   }
@@ -78,7 +90,7 @@ public class WorkerEntity extends PathAwareEntity {
   public ItemStack store(ItemStack stack) {
     ItemStack rest = stack.copy();
     // primero completa montones, luego usa huecos vacíos (solo el almacén)
-    for (int i = 2; i < inventory.size() && !rest.isEmpty(); i++) {
+    for (int i = 2; i < 29 && !rest.isEmpty(); i++) {
       ItemStack slot = inventory.getStack(i);
       if (!slot.isEmpty() && ItemStack.areItemsAndComponentsEqual(slot, rest)) {
         int n = Math.min(rest.getCount(), slot.getMaxCount() - slot.getCount());
@@ -86,7 +98,7 @@ public class WorkerEntity extends PathAwareEntity {
         rest.decrement(n);
       }
     }
-    for (int i = 2; i < inventory.size() && !rest.isEmpty(); i++)
+    for (int i = 2; i < 29 && !rest.isEmpty(); i++)
       if (inventory.getStack(i).isEmpty()) {
         inventory.setStack(i, rest.copy());
         rest.setCount(0);
@@ -106,7 +118,7 @@ public class WorkerEntity extends PathAwareEntity {
     if (!getWorld().isClient) {
       if (home == null) home = getBlockPos();
       if (age % 10 == 0) {
-        equipStack(EquipmentSlot.MAINHAND, findTool().copy());
+        equipStack(EquipmentSlot.MAINHAND, (held.isEmpty() ? findTool() : held).copy());
         equipStack(EquipmentSlot.OFFHAND, inventory.getStack(1).copy());
       }
       if (age % 40 == 0 && getHealth() < getMaxHealth()) eat();
@@ -144,11 +156,12 @@ public class WorkerEntity extends PathAwareEntity {
   /** Convierte al trabajador en objeto con todo lo que lleva dentro. */
   private ItemStack pack() {
     NbtCompound data = new NbtCompound();
-    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
-    for (int i = 0; i < 29; i++) items.set(i, inventory.getStack(i));
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(31, ItemStack.EMPTY);
+    for (int i = 0; i < 31; i++) items.set(i, inventory.getStack(i));
     Inventories.writeNbt(data, items, getRegistryManager());
     data.putFloat("Health", getHealth());
     data.putBoolean("OresOnly", oresOnly());
+    data.putInt("Filter", dataTracker.get(FILTER));
     ItemStack stack = new ItemStack(Mod.ITEMS.get(job()));
     stack.set(DataComponentTypes.MAX_STACK_SIZE, 1);
     stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(data));
@@ -157,11 +170,12 @@ public class WorkerEntity extends PathAwareEntity {
   }
 
   public void unpack(NbtCompound data) {
-    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(31, ItemStack.EMPTY);
     Inventories.readNbt(data, items, getRegistryManager());
-    for (int i = 0; i < 29; i++) inventory.setStack(i, items.get(i));
+    for (int i = 0; i < 31; i++) inventory.setStack(i, items.get(i));
     setHealth(data.getFloat("Health"));
     dataTracker.set(ORES_ONLY, data.getBoolean("OresOnly"));
+    if (data.contains("Filter")) dataTracker.set(FILTER, data.getInt("Filter"));
   }
 
   @Override protected void dropInventory() {
@@ -171,18 +185,19 @@ public class WorkerEntity extends PathAwareEntity {
 
   @Override public void writeCustomDataToNbt(NbtCompound nbt) {
     super.writeCustomDataToNbt(nbt);
-    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
-    for (int i = 0; i < 29; i++) items.set(i, inventory.getStack(i));
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(31, ItemStack.EMPTY);
+    for (int i = 0; i < 31; i++) items.set(i, inventory.getStack(i));
     Inventories.writeNbt(nbt, items, getRegistryManager());
     if (home != null) nbt.putLong("Home", home.asLong());
     nbt.putBoolean("OresOnly", oresOnly());
+    nbt.putInt("Filter", dataTracker.get(FILTER));
   }
 
   @Override public void readCustomDataFromNbt(NbtCompound nbt) {
     super.readCustomDataFromNbt(nbt);
-    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(31, ItemStack.EMPTY);
     Inventories.readNbt(nbt, items, getRegistryManager());
-    for (int i = 0; i < 29; i++) inventory.setStack(i, items.get(i));
+    for (int i = 0; i < 31; i++) inventory.setStack(i, items.get(i));
     // objetos guardados con la versión 2
     for (NbtElement e : nbt.getList("Inventory", NbtElement.COMPOUND_TYPE))
       ItemStack.fromNbt(getRegistryManager(), e).ifPresent(old -> {
@@ -195,6 +210,7 @@ public class WorkerEntity extends PathAwareEntity {
       setHealth(40);
     }
     if (nbt.contains("OresOnly")) dataTracker.set(ORES_ONLY, nbt.getBoolean("OresOnly"));
+    if (nbt.contains("Filter")) dataTracker.set(FILTER, nbt.getInt("Filter"));
     if (nbt.contains("Home")) home = BlockPos.fromLong(nbt.getLong("Home"));
   }
 }

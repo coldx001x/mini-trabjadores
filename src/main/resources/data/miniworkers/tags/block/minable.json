@@ -13,6 +13,9 @@
   "#minecraft:redstone_ores",
   "#minecraft:lapis_ores",
   "#minecraft:diamond_ores",
-  "#minecraft:emerald_ores"
+  "#minecraft:emerald_ores",
+  "minecraft:netherrack",
+  "minecraft:blackstone",
+  "minecraft:basalt"
  ]
 }
