@@ -1,0 +1,9 @@
+{
+ "itemGroup.miniworkers": "Mini Trabajadores",
+ "item.miniworkers.minero": "Mini Minero",
+ "entity.miniworkers.minero": "Mini Minero",
+ "item.miniworkers.granjero": "Mini Granjero",
+ "entity.miniworkers.granjero": "Mini Granjero",
+ "item.miniworkers.lenador": "Mini Leñador",
+ "entity.miniworkers.lenador": "Mini Leñador"
+}

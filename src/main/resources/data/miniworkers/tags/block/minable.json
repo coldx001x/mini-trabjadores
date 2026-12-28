@@ -1,0 +1,18 @@
+{
+ "values": [
+  "minecraft:stone",
+  "minecraft:deepslate",
+  "minecraft:andesite",
+  "minecraft:diorite",
+  "minecraft:granite",
+  "minecraft:tuff",
+  "#minecraft:coal_ores",
+  "#minecraft:iron_ores",
+  "#minecraft:copper_ores",
+  "#minecraft:gold_ores",
+  "#minecraft:redstone_ores",
+  "#minecraft:lapis_ores",
+  "#minecraft:diamond_ores",
+  "#minecraft:emerald_ores"
+ ]
+}

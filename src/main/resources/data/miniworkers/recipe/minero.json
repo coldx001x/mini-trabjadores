@@ -1,0 +1,24 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "XXX",
+  " T ",
+  " B "
+ ],
+ "key": {
+  "X": {
+   "item": "minecraft:iron_ingot"
+  },
+  "T": {
+   "item": "minecraft:iron_pickaxe"
+  },
+  "B": {
+   "item": "minecraft:bread"
+  }
+ },
+ "result": {
+  "id": "miniworkers:minero",
+  "count": 1
+ }
+}
