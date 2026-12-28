@@ -11,7 +11,7 @@ public class WorkerScreenHandler extends ScreenHandler {
   public final WorkerEntity worker;
 
   public WorkerScreenHandler(int syncId, PlayerInventory player, Integer entityId) {
-    this(syncId, player, (WorkerEntity) player.player.getWorld().getEntityById(entityId),
+    this(syncId, player, player.player.getWorld().getEntityById(entityId) instanceof WorkerEntity w ? w : null,
         new SimpleInventory(29));
   }
 
@@ -34,6 +34,12 @@ public class WorkerScreenHandler extends ScreenHandler {
       addSlot(new Slot(player, i + 9, 8 + i % 9 * 18, 154 + i / 9 * 18));
     for (int i = 0; i < 9; i++)
       addSlot(new Slot(player, i, 8 + i * 18, 212));
+  }
+
+  @Override public boolean onButtonClick(PlayerEntity player, int id) {
+    if (id != 0 || worker == null || !canUse(player)) return false;
+    worker.toggleOres();
+    return true;
   }
 
   @Override public boolean canUse(PlayerEntity player) {

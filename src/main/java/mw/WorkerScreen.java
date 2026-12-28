@@ -1,6 +1,7 @@
 package mw;
 
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.entity.player.PlayerInventory;
@@ -13,6 +14,24 @@ public class WorkerScreen extends HandledScreen<WorkerScreenHandler> {
     backgroundWidth = 176;
     backgroundHeight = 236;
     playerInventoryTitleY = 143;
+  }
+
+  private ButtonWidget mode;
+
+  @Override protected void init() {
+    super.init();
+    if (handler.worker == null || !handler.worker.job().equals("minero")) return;
+    mode = addDrawableChild(ButtonWidget.builder(label(),
+        b -> client.interactionManager.clickButton(handler.syncId, 0))
+        .dimensions(x + 84, y + 69, 86, 14).build());
+  }
+
+  private Text label() {
+    return Text.literal(handler.worker.oresOnly() ? "Solo minerales" : "Excavar todo");
+  }
+
+  @Override protected void handledScreenTick() {
+    if (mode != null) mode.setMessage(label());
   }
 
   @Override protected void drawBackground(DrawContext c, float delta, int mouseX, int mouseY) {
@@ -32,11 +51,11 @@ public class WorkerScreen extends HandledScreen<WorkerScreenHandler> {
 
   @Override protected void drawForeground(DrawContext c, int mouseX, int mouseY) {
     super.drawForeground(c, mouseX, mouseY);
-    c.drawText(textRenderer, "< Herramienta", 86, 22, 0x404040, false);
+    c.drawText(textRenderer, "< Herramienta", 86, 20, 0x404040, false);
     c.drawText(textRenderer, "< Comida", 86, 58, 0x404040, false);
     if (handler.worker != null)
       c.drawText(textRenderer, "Vida: " + (int) Math.ceil(handler.worker.getHealth() / 2) + " / "
-          + (int) (handler.worker.getMaxHealth() / 2), 86, 40, 0xA01818, false);
+          + (int) (handler.worker.getMaxHealth() / 2), 86, 34, 0xA01818, false);
   }
 
   @Override public void render(DrawContext c, int mouseX, int mouseY, float delta) {

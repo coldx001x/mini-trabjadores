@@ -11,8 +11,11 @@ import net.minecraft.registry.tag.*;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 
 public class WorkGoal extends Goal {
+  private static final TagKey<Block> ORES = TagKey.of(RegistryKeys.BLOCK, Mod.id("ores"));
+  private static final TagKey<Block> BUILDING = TagKey.of(RegistryKeys.BLOCK, Mod.id("building"));
   private static final TagKey<Block> MINABLE = TagKey.of(RegistryKeys.BLOCK, Mod.id("minable"));
   private final WorkerEntity worker;
   private final Set<BlockPos> unreachable = new HashSet<>();
@@ -27,12 +30,38 @@ public class WorkGoal extends Goal {
   private boolean valid(BlockPos pos) {
     BlockState state = worker.getWorld().getBlockState(pos);
     return switch (worker.job()) {
-      case "minero" -> state.isIn(MINABLE);
-      case "granjero" -> (state.getBlock() instanceof CropBlock crop && crop.isMature(state))
+      case "minero" -> state.isIn(worker.oresOnly() ? ORES : MINABLE) && safeToMine(pos);
+      case "granjero" -> (state.getBlock() instanceof CropBlock crop && crop.isMature(state) && worker.hasSpace())
           || (state.isAir() && worker.getWorld().getBlockState(pos.down()).isOf(Blocks.FARMLAND)
               && seedSlot() >= 0);
-      default -> state.isIn(BlockTags.LOGS);
+      default -> state.isIn(BlockTags.LOGS) && !isProtected(pos) && naturalTree(pos);
     };
+  }
+
+  private boolean isProtected(BlockPos pos) {
+    ServerWorld world = (ServerWorld) worker.getWorld();
+    if (Placed.get(world).has(pos)) return true;
+    // construcciones anteriores al mod: bloques de obra o con contenido a 2 bloques
+    for (BlockPos p : BlockPos.iterate(pos.add(-2, -2, -2), pos.add(2, 2, 2))) {
+      BlockState state = world.getBlockState(p);
+      if (state.hasBlockEntity() || state.isIn(BUILDING)) return true;
+    }
+    return false;
+  }
+
+  private boolean safeToMine(BlockPos pos) {
+    if (pos.equals(worker.getBlockPos().down()) || isProtected(pos)) return false;
+    for (Direction dir : Direction.values())
+      if (!worker.getWorld().getFluidState(pos.offset(dir)).isEmpty()) return false;
+    return true;
+  }
+
+  private boolean naturalTree(BlockPos pos) {
+    for (BlockPos p : BlockPos.iterate(pos.add(-2, 0, -2), pos.add(2, 7, 2))) {
+      BlockState state = worker.getWorld().getBlockState(p);
+      if (state.getBlock() instanceof LeavesBlock && !state.get(LeavesBlock.PERSISTENT)) return true;
+    }
+    return false;
   }
 
   private int seedSlot() {
@@ -45,6 +74,11 @@ public class WorkGoal extends Goal {
   @Override public boolean canStart() {
     if (cooldown-- > 0 || worker.home == null) return false;
     cooldown = 20;
+    double away = worker.getBlockPos().getSquaredDistance(worker.home);
+    if (away > 400) { // perdido o atascado lejos: vuelve a su puesto
+      worker.refreshPositionAndAngles(worker.home, worker.getYaw(), 0);
+      return false;
+    }
     if (worker.findTool().isEmpty()) return false;
     if (!worker.hasSpace() && !worker.job().equals("granjero")) return false;
     int up = worker.job().equals("lenador") ? 6 : 1;
@@ -58,7 +92,12 @@ public class WorkGoal extends Goal {
         target = pos.toImmutable();
       }
     }
-    if (target == null) unreachable.clear();
+    if (target == null) {
+      unreachable.clear();
+      cooldown = 40;
+      if (away > 100) worker.getNavigation().startMovingTo(
+          worker.home.getX() + 0.5, worker.home.getY(), worker.home.getZ() + 0.5, 1.0);
+    }
     return target != null;
   }
 

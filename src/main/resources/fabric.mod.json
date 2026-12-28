@@ -1,7 +1,7 @@
 {
  "schemaVersion": 1,
  "id": "miniworkers",
- "version": "3.0.0",
+ "version": "3.1.0",
  "name": "Mini Trabajadores",
  "environment": "*",
  "entrypoints": {
@@ -16,5 +16,8 @@
   "minecraft": "1.21.1",
   "fabricloader": ">=0.16.0",
   "fabric-api": "*"
- }
+ },
+ "mixins": [
+  "miniworkers.mixins.json"
+ ]
 }

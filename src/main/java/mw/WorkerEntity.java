@@ -2,6 +2,7 @@ package mw;
 
 import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.NbtComponent;
 import net.minecraft.component.type.FoodComponent;
 import net.minecraft.entity.*;
 import net.minecraft.entity.ai.goal.*;
@@ -30,6 +31,8 @@ public class WorkerEntity extends PathAwareEntity {
   public final SimpleInventory inventory = new SimpleInventory(29);
   private static final TrackedData<Boolean> WORKING =
       DataTracker.registerData(WorkerEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+  private static final TrackedData<Boolean> ORES_ONLY =
+      DataTracker.registerData(WorkerEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
   public BlockPos home;
 
   public WorkerEntity(EntityType<? extends PathAwareEntity> type, World world) {
@@ -42,8 +45,11 @@ public class WorkerEntity extends PathAwareEntity {
   @Override protected void initDataTracker(DataTracker.Builder builder) {
     super.initDataTracker(builder);
     builder.add(WORKING, false);
+    builder.add(ORES_ONLY, true);
   }
 
+  public boolean oresOnly() { return dataTracker.get(ORES_ONLY); }
+  public void toggleOres() { dataTracker.set(ORES_ONLY, !oresOnly()); }
   public boolean isWorking() { return dataTracker.get(WORKING); }
   public void setWorking(boolean value) { dataTracker.set(WORKING, value); }
 
@@ -119,9 +125,9 @@ public class WorkerEntity extends PathAwareEntity {
 
   @Override protected ActionResult interactMob(PlayerEntity player, Hand hand) {
     if (getWorld().isClient) return ActionResult.SUCCESS;
+    if (isRemoved() || !isAlive()) return ActionResult.PASS;
     if (player.isSneaking()) {
-      dropInventory();
-      dropStack(new ItemStack(Mod.ITEMS.get(job())));
+      player.getInventory().offerOrDrop(pack());
       discard();
     } else {
       player.openHandledScreen(new ExtendedScreenHandlerFactory<Integer>() {
@@ -135,6 +141,29 @@ public class WorkerEntity extends PathAwareEntity {
     return ActionResult.CONSUME;
   }
 
+  /** Convierte al trabajador en objeto con todo lo que lleva dentro. */
+  private ItemStack pack() {
+    NbtCompound data = new NbtCompound();
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
+    for (int i = 0; i < 29; i++) items.set(i, inventory.getStack(i));
+    Inventories.writeNbt(data, items, getRegistryManager());
+    data.putFloat("Health", getHealth());
+    data.putBoolean("OresOnly", oresOnly());
+    ItemStack stack = new ItemStack(Mod.ITEMS.get(job()));
+    stack.set(DataComponentTypes.MAX_STACK_SIZE, 1);
+    stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(data));
+    inventory.clear();
+    return stack;
+  }
+
+  public void unpack(NbtCompound data) {
+    DefaultedList<ItemStack> items = DefaultedList.ofSize(29, ItemStack.EMPTY);
+    Inventories.readNbt(data, items, getRegistryManager());
+    for (int i = 0; i < 29; i++) inventory.setStack(i, items.get(i));
+    setHealth(data.getFloat("Health"));
+    dataTracker.set(ORES_ONLY, data.getBoolean("OresOnly"));
+  }
+
   @Override protected void dropInventory() {
     ItemScatterer.spawn(getWorld(), this, inventory);
     inventory.clear();
@@ -146,6 +175,7 @@ public class WorkerEntity extends PathAwareEntity {
     for (int i = 0; i < 29; i++) items.set(i, inventory.getStack(i));
     Inventories.writeNbt(nbt, items, getRegistryManager());
     if (home != null) nbt.putLong("Home", home.asLong());
+    nbt.putBoolean("OresOnly", oresOnly());
   }
 
   @Override public void readCustomDataFromNbt(NbtCompound nbt) {
@@ -164,6 +194,7 @@ public class WorkerEntity extends PathAwareEntity {
       health.setBaseValue(40);
       setHealth(40);
     }
+    if (nbt.contains("OresOnly")) dataTracker.set(ORES_ONLY, nbt.getBoolean("OresOnly"));
     if (nbt.contains("Home")) home = BlockPos.fromLong(nbt.getLong("Home"));
   }
 }
