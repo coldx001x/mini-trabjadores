@@ -41,8 +41,12 @@ public class Mod implements ModInitializer {
       ITEMS.put(job, Registry.register(Registries.ITEM, id(job), new WorkerItem(type)));
     }
     GEAR.put("capataz", Registry.register(Registries.ITEM, id("capataz"), new WandItem()));
-    for (String g : new String[] {"mochila", "botas", "casco", "guantes", "amuleto"})
-      GEAR.put(g, Registry.register(Registries.ITEM, id(g), new Item(new Item.Settings().maxCount(1))));
+    GEAR.put("mochila", Registry.register(Registries.ITEM, id("mochila"), new GearItem("Equipo de ayudante", "+18 espacios de almacén")));
+    GEAR.put("botas", Registry.register(Registries.ITEM, id("botas"), new GearItem("Equipo de ayudante", "Camina más rápido")));
+    GEAR.put("casco", Registry.register(Registries.ITEM, id("casco"), new GearItem("Equipo de ayudante", "Recibe 40% menos daño")));
+    GEAR.put("guantes", Registry.register(Registries.ITEM, id("guantes"), new GearItem("Equipo de ayudante", "Trabaja más rápido")));
+    GEAR.put("amuleto", Registry.register(Registries.ITEM, id("amuleto"), new GearItem("Equipo de ayudante", "+4 bloques de radio")));
+    GEAR.put("manual", Registry.register(Registries.ITEM, id("manual"), new BookItem()));
     Registry.register(Registries.ITEM_GROUP, id("grupo"), FabricItemGroup.builder()
         .icon(() -> new ItemStack(ITEMS.get("minero")))
         .displayName(Text.translatable("itemGroup.miniworkers"))

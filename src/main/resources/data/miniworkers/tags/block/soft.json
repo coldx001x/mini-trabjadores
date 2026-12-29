@@ -1,13 +1,1 @@
-{
- "values": [
-  "minecraft:dirt",
-  "minecraft:grass_block",
-  "minecraft:coarse_dirt",
-  "minecraft:rooted_dirt",
-  "minecraft:gravel",
-  "minecraft:sand",
-  "minecraft:red_sand",
-  "minecraft:clay",
-  "minecraft:mud"
- ]
-}
+{"values": ["minecraft:dirt", "minecraft:grass_block", "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:gravel", "minecraft:sand", "minecraft:red_sand", "minecraft:clay", "minecraft:mud", "minecraft:podzol", "minecraft:mycelium", "minecraft:snow_block", "minecraft:soul_sand", "minecraft:soul_soil"]}

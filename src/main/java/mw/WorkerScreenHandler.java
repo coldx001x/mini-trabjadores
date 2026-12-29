@@ -50,13 +50,14 @@ public class WorkerScreenHandler extends ScreenHandler {
     return new Slot(inv, index, x, y) {
       @Override public boolean isEnabled() {
         if (tab != 1) return false;
+        if (index == WorkerEntity.OUTFIT) return false;
         if (index == 29) return is("minero");
         if (index == 30) return is("granjero");
         if (!storage) return true;
         return k / 27 == page && (worker == null || k < 27 + worker.extraSlots());
       }
       @Override public boolean canInsert(ItemStack s) {
-        if (worker == null) return false;
+        if (worker == null || index == WorkerEntity.OUTFIT) return false;
         if (storage) return k < 27 + worker.extraSlots();
         return switch (index) {
           case 0 -> worker.isTool(s);

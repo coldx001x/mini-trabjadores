@@ -7,24 +7,37 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Arm;
 
 public class WorkerModel extends BipedEntityModel<WorkerEntity> {
-  public WorkerModel(ModelPart root) { super(root); }
+  private final boolean cubes;
+
+  public WorkerModel(ModelPart root, boolean cubes) {
+    super(root);
+    this.cubes = cubes;
+  }
 
   @Override public void setArmAngle(Arm arm, MatrixStack matrices) {
     super.setArmAngle(arm, matrices);
-    matrices.translate(0f, -0.25f, 0f); // brazos cortos: sube la herramienta a la mano
+    matrices.translate(0f, cubes ? -0.45f : -0.25f, 0f); // brazos cortos: sube la herramienta a la mano
   }
 
   @Override public void setAngles(WorkerEntity e, float limbAngle, float limbDistance,
       float age, float headYaw, float headPitch) {
     super.setAngles(e, limbAngle, limbDistance, age, headYaw, headPitch);
     // cuerpo compacto: recoloca las articulaciones
-    boolean miner = e.job().equals("minero");
-    head.pivotY = miner ? 11f : 9f;
-    body.pivotY = miner ? 11f : 9f;
-    rightArm.setPivot(miner ? -5.25f : -6f, miner ? 12f : 10.5f, 0f);
-    leftArm.setPivot(miner ? 5.25f : 6f, miner ? 12f : 10.5f, 0f);
-    rightLeg.setPivot(miner ? -2f : -2.5f, miner ? 17.5f : 17f, 0f);
-    leftLeg.setPivot(miner ? 2f : 2.5f, miner ? 17.5f : 17f, 0f);
+    if (cubes) {
+      head.pivotY = 14.7f;
+      body.pivotY = 14.7f;
+      rightArm.setPivot(-4.03f, 15.63f, 0.0f);
+      leftArm.setPivot(4.03f, 15.63f, 0.0f);
+      rightLeg.setPivot(-2.33f, 19.97f, 0.0f);
+      leftLeg.setPivot(2.33f, 19.97f, 0.0f);
+    } else {
+      head.pivotY = 9f;
+      body.pivotY = 9f;
+      rightArm.setPivot(-6f, 10.5f, 0f);
+      leftArm.setPivot(6f, 10.5f, 0f);
+      rightLeg.setPivot(-2.5f, 17f, 0f);
+      leftLeg.setPivot(2.5f, 17f, 0f);
+    }
     if (!e.isWorking()) return;
     float s = MathHelper.sin(age * 0.6f);
     switch (e.job()) {

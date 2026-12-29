@@ -19,6 +19,11 @@ import net.minecraft.world.World;
 public class WandItem extends Item {
   public WandItem() { super(new Item.Settings().maxCount(1)); }
 
+  @Override public void appendTooltip(ItemStack stack, Item.TooltipContext context,
+      java.util.List<Text> tooltip, net.minecraft.item.tooltip.TooltipType type) {
+    tooltip.add(Text.literal("Asigna cofre y zona a un ayudante").formatted(Formatting.GRAY));
+  }
+
   public static NbtCompound data(ItemStack stack) {
     NbtComponent c = stack.get(DataComponentTypes.CUSTOM_DATA);
     return c == null ? new NbtCompound() : c.copyNbt();

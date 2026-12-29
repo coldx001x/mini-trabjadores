@@ -12,6 +12,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.*;
 import net.minecraft.util.math.*;
 import net.minecraft.world.RaycastContext;
+import net.minecraft.world.World;
 
 public class WorkGoal extends Goal {
   private static final TagKey<Block> STONE = TagKey.of(RegistryKeys.BLOCK, Mod.id("minable"));
@@ -20,7 +21,8 @@ public class WorkGoal extends Goal {
   private final WorkerEntity worker;
   private final Set<BlockPos> unreachable = new HashSet<>();
   private BlockPos target, digging, travel;
-  private int time, progress, cooldown;
+  private int time, progress, cooldown, stuck;
+  private Vec3d last = Vec3d.ZERO;
 
   public WorkGoal(WorkerEntity worker) {
     this.worker = worker;
@@ -130,22 +132,76 @@ public class WorkGoal extends Goal {
     return null;
   }
 
+  private boolean exposed(BlockPos pos) {
+    for (Direction d : Direction.values()) {
+      BlockPos n = pos.offset(d);
+      if (at(n).getCollisionShape(worker.getWorld(), n).isEmpty()) return true;
+    }
+    return false;
+  }
+
+  /** Menor puntuación = se hace antes. El minero va por capas, de arriba abajo. */
+  private double score(BlockPos pos) {
+    double d = worker.getEyePos().distanceTo(Vec3d.ofCenter(pos));
+    if (worker.job().equals("minero")) {
+      int top = worker.area()[4];
+      d += (top - pos.getY()) * 1000;
+      if (!exposed(pos)) d += 500;
+    } else if (worker.job().equals("granjero")) {
+      if (!(at(pos).getBlock() instanceof CropBlock c && c.isMature(at(pos)))) d += 1000;
+    } else d += pos.getY() * 4; // el leñador empieza por abajo y termina el tronco
+    return d;
+  }
+
   private BlockPos search() {
     if (worker.job().equals("minero") && worker.mode() == 2) return nextTunnel();
     int[] a = worker.area();
     BlockPos found = null;
     double best = Double.MAX_VALUE;
     for (BlockPos pos : BlockPos.iterate(a[0], a[1], a[2], a[3], a[4], a[5])) {
-      double d = worker.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
-      // el granjero cosecha primero lo que ya está maduro
-      if (worker.job().equals("granjero")
-          && !(at(pos).getBlock() instanceof CropBlock c && c.isMature(at(pos)))) d += 100000;
+      if (at(pos).isAir() && !worker.job().equals("granjero")) continue;
+      double d = score(pos);
       if (d < best && !unreachable.contains(pos) && valid(pos)) {
         best = d;
         found = pos.toImmutable();
       }
     }
     return found;
+  }
+
+  private boolean standable(BlockPos p) {
+    World world = worker.getWorld();
+    return at(p).getCollisionShape(world, p).isEmpty() && world.getFluidState(p).isEmpty()
+        && !at(p.down()).getCollisionShape(world, p.down()).isEmpty();
+  }
+
+  /** Sitio libre y firme junto al objetivo, para caminar o trepar hasta él. */
+  private BlockPos spotNear(BlockPos goal) {
+    BlockPos best = null;
+    double dist = Double.MAX_VALUE;
+    for (BlockPos p : BlockPos.iterate(goal.add(-2, -2, -2), goal.add(2, 2, 2))) {
+      double d = p.getSquaredDistance(goal);
+      if (d < dist && !p.equals(goal) && standable(p)) {
+        dist = d;
+        best = p.toImmutable();
+      }
+    }
+    return best;
+  }
+
+  private void hopTo(BlockPos p) {
+    worker.getNavigation().stop();
+    worker.refreshPositionAndAngles(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, worker.getYaw(), 0);
+    worker.playSound(SoundEvents.ENTITY_ITEM_PICKUP, 0.3f, 0.7f);
+  }
+
+  private void wander() {
+    int[] a = worker.area();
+    var random = worker.getRandom();
+    BlockPos from = worker.getBlockPos().add(random.nextInt(9) - 4, 0, random.nextInt(9) - 4);
+    if (from.getX() >= a[0] && from.getX() <= a[3] && from.getZ() >= a[2] && from.getZ() <= a[5]
+        && standable(from))
+      worker.getNavigation().startMovingTo(from.getX() + 0.5, from.getY(), from.getZ() + 0.5, 0.8);
   }
 
   @Override public boolean canStart() {
@@ -175,6 +231,7 @@ public class WorkGoal extends Goal {
       unreachable.clear();
       cooldown = 40;
       worker.setStatus(WorkerEntity.IDLE);
+      if (worker.inArea(worker.getBlockPos()) && worker.getRandom().nextInt(2) == 0) wander();
       if (!worker.inArea(worker.getBlockPos())) travel = worker.home;
       return travel != null;
     }
@@ -182,7 +239,7 @@ public class WorkGoal extends Goal {
     return true;
   }
 
-  @Override public void start() { time = 0; progress = 0; digging = null; }
+  @Override public void start() { time = 0; progress = 0; stuck = 0; digging = null; last = worker.getPos(); }
 
   @Override public void stop() {
     worker.getNavigation().stop();
@@ -212,14 +269,13 @@ public class WorkGoal extends Goal {
           RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, worker));
       boolean miss = hit.getType() == HitResult.Type.MISS;
       BlockPos first = miss ? target : hit.getBlockPos();
-      if (eye.distanceTo(miss ? goal : hit.getPos()) > 2.6) return null;
+      if (eye.distanceTo(miss ? goal : hit.getPos()) > 4.5) return null;
       if (first.equals(target) || canTunnel(first)) return first;
-      unreachable.add(target);
-      target = null;
       return null;
     }
     double dx = goal.x - worker.getX(), dz = goal.z - worker.getZ(), dy = target.getY() - worker.getY();
-    return dx * dx + dz * dz > 3.2 || dy > 6 || dy < -2 ? null : target;
+    double max = worker.job().equals("lenador") ? 6.5 : 3.2;
+    return dx * dx + dz * dz > max || dy > (worker.job().equals("lenador") ? 14 : 4) || dy < -3 ? null : target;
   }
 
   @Override public void tick() {
@@ -235,11 +291,30 @@ public class WorkGoal extends Goal {
     if (now == null) {
       endAnimation();
       progress = 0;
-      if (time % 10 == 1) worker.getNavigation().startMovingTo(
-          target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.0);
-      if (time >= 199) unreachable.add(target);
+      BlockPos spot = spotNear(target);
+      if (time % 10 == 1) {
+        BlockPos go = spot != null ? spot : target;
+        worker.getNavigation().startMovingTo(go.getX() + 0.5, go.getY(), go.getZ() + 0.5, 1.1);
+      }
+      // detecta si está atascado (hoyo, pared, escalón alto)
+      if (time % 10 == 0) {
+        stuck = worker.getPos().squaredDistanceTo(last) < 0.1 ? stuck + 1 : 0;
+        last = worker.getPos();
+      }
+      if (stuck >= 3 || time >= 100) {
+        if (spot != null && worker.getBlockPos().getSquaredDistance(spot) > 1) {
+          hopTo(spot);
+          stuck = 0;
+          time = 0;
+        } else {
+          unreachable.add(target);
+          target = null;
+          cooldown = 0;
+        }
+      }
       return;
     }
+    time = 0;
     worker.getNavigation().stop();
     if (!now.equals(digging)) {
       endAnimation();

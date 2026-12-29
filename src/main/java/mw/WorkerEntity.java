@@ -30,12 +30,12 @@ import net.minecraft.world.World;
 public class WorkerEntity extends PathAwareEntity {
   // 0 herramienta, 1 comida, 2-28 almacén, 29 pala, 30 polvo de hueso,
   // 31-57 almacén extra, 58 mochila, 59 botas, 60 casco, 61 guantes, 62 amuleto
-  public static final int SIZE = 63, BACKPACK = 58, BOOTS = 59, HELMET = 60, GLOVES = 61, AMULET = 62;
+  public static final int SIZE = 64, OUTFIT = 63, BACKPACK = 58, BOOTS = 59, HELMET = 60, GLOVES = 61, AMULET = 62;
   public static final int[] LEVEL_XP = {0, 30, 100, 250, 500};
   public static final int IDLE = 0, WORK = 1, NO_TOOL = 2, FULL = 3, RETURNING = 4, DEPOSIT = 5, PAUSED = 6;
   public static final int F_PAUSED = 1, F_NO_PROTECT = 2, F_NO_AUTO = 4;
 
-  private static final TrackedData<Boolean> WORKING = bool();
+  private static final TrackedData<Boolean> WORKING = bool(), CLASSIC = bool();
   private static final TrackedData<Integer> MODE = num(), RADIUS = num(), DOWN = num(), UP = num(),
       FILTER = num(), FLAGS = num(), XP = num(), STATUS = num(), LINKS = num();
 
@@ -61,10 +61,11 @@ public class WorkerEntity extends PathAwareEntity {
 
   @Override protected void initDataTracker(DataTracker.Builder b) {
     super.initDataTracker(b);
-    b.add(WORKING, false); b.add(MODE, 0); b.add(RADIUS, 8); b.add(DOWN, 3); b.add(UP, 3);
+    b.add(WORKING, false); b.add(CLASSIC, false); b.add(MODE, 0); b.add(RADIUS, 8); b.add(DOWN, 3); b.add(UP, 3);
     b.add(FILTER, -1); b.add(FLAGS, 0); b.add(XP, 0); b.add(STATUS, 0); b.add(LINKS, 0);
   }
 
+  public boolean classicSkin() { return dataTracker.get(CLASSIC); }
   public String job() { return Registries.ENTITY_TYPE.getId(getType()).getPath(); }
   public boolean isWorking() { return dataTracker.get(WORKING); }
   public void setWorking(boolean v) { dataTracker.set(WORKING, v); }
@@ -295,6 +296,7 @@ public class WorkerEntity extends PathAwareEntity {
     else if (id == 8) command = 2;
     else if (id == 30) dataTracker.set(FLAGS, dataTracker.get(FLAGS) ^ F_NO_PROTECT);
     else if (id == 31) dataTracker.set(FLAGS, dataTracker.get(FLAGS) ^ F_NO_AUTO);
+    else if (id == 34) dataTracker.set(CLASSIC, !classicSkin());
     else if (id == 32) chest = null;
     else if (id == 33) zoneA = zoneB = null;
     else if (id >= 10 && id < 10 + Filters.of(job()).length)
@@ -313,7 +315,7 @@ public class WorkerEntity extends PathAwareEntity {
     Inventories.writeNbt(n, items, getRegistryManager());
     n.putInt("Mode", mode()); n.putInt("Radius", baseRadius()); n.putInt("Down", digDown());
     n.putInt("Up", digUp()); n.putInt("Filter", dataTracker.get(FILTER));
-    n.putInt("Flags", dataTracker.get(FLAGS)); n.putInt("Xp", xp());
+    n.putInt("Flags", dataTracker.get(FLAGS)); n.putBoolean("Classic", classicSkin()); n.putInt("Xp", xp());
   }
 
   private void readData(NbtCompound n) {
@@ -328,6 +330,7 @@ public class WorkerEntity extends PathAwareEntity {
     if (n.contains("Filter")) dataTracker.set(FILTER, n.getInt("Filter"));
     dataTracker.set(FLAGS, n.getInt("Flags"));
     dataTracker.set(XP, n.getInt("Xp"));
+    dataTracker.set(CLASSIC, n.getBoolean("Classic"));
   }
 
   @Override public void writeCustomDataToNbt(NbtCompound n) {
