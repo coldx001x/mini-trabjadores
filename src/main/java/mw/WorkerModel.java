@@ -18,12 +18,13 @@ public class WorkerModel extends BipedEntityModel<WorkerEntity> {
       float age, float headYaw, float headPitch) {
     super.setAngles(e, limbAngle, limbDistance, age, headYaw, headPitch);
     // cuerpo compacto: recoloca las articulaciones
-    head.pivotY = 9f;
-    body.pivotY = 9f;
-    rightArm.setPivot(-6f, 10.5f, 0f);
-    leftArm.setPivot(6f, 10.5f, 0f);
-    rightLeg.setPivot(-2.5f, 17f, 0f);
-    leftLeg.setPivot(2.5f, 17f, 0f);
+    boolean miner = e.job().equals("minero");
+    head.pivotY = miner ? 11f : 9f;
+    body.pivotY = miner ? 11f : 9f;
+    rightArm.setPivot(miner ? -5.25f : -6f, miner ? 12f : 10.5f, 0f);
+    leftArm.setPivot(miner ? 5.25f : 6f, miner ? 12f : 10.5f, 0f);
+    rightLeg.setPivot(miner ? -2f : -2.5f, miner ? 17.5f : 17f, 0f);
+    leftLeg.setPivot(miner ? 2f : 2.5f, miner ? 17.5f : 17f, 0f);
     if (!e.isWorking()) return;
     float s = MathHelper.sin(age * 0.6f);
     switch (e.job()) {

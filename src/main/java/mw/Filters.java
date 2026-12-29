@@ -28,8 +28,15 @@ public class Filters {
     tag("Acacia", "acacia_logs", Items.ACACIA_LOG), tag("Roble oscuro", "dark_oak_logs", Items.DARK_OAK_LOG),
     tag("Mangle", "mangrove_logs", Items.MANGROVE_LOG), tag("Cerezo", "cherry_logs", Items.CHERRY_LOG)};
 
+  public static final Entry[] CROPS = {
+    new Entry("Trigo", null, Blocks.WHEAT, Items.WHEAT), new Entry("Zanahoria", null, Blocks.CARROTS, Items.CARROT),
+    new Entry("Patata", null, Blocks.POTATOES, Items.POTATO), new Entry("Remolacha", null, Blocks.BEETROOTS, Items.BEETROOT)};
+
+  public static final Item[] SAPLINGS = {Items.OAK_SAPLING, Items.SPRUCE_SAPLING, Items.BIRCH_SAPLING,
+    Items.JUNGLE_SAPLING, Items.ACACIA_SAPLING, Items.DARK_OAK_SAPLING, Items.MANGROVE_PROPAGULE, Items.CHERRY_SAPLING};
+
   public static Entry[] of(String job) {
-    return switch (job) { case "minero" -> ORES; case "lenador" -> WOODS; default -> new Entry[0]; };
+    return switch (job) { case "minero" -> ORES; case "lenador" -> WOODS; default -> CROPS; };
   }
 
   public static int find(Entry[] list, BlockState state) {

@@ -11,7 +11,8 @@ public class WorkerRenderer extends BipedEntityRenderer<WorkerEntity, BipedEntit
   }
 
   @Override protected void scale(WorkerEntity entity, MatrixStack matrices, float amount) {
-    matrices.scale(0.65f, 0.65f, 0.65f);
+    float s = entity.job().equals("minero") ? 0.7f : 0.65f;
+    matrices.scale(s, s, s);
   }
 
   @Override public Identifier getTexture(WorkerEntity entity) {

@@ -24,6 +24,8 @@ public class Mod implements ModInitializer {
       new ExtendedScreenHandlerType<>(
           (syncId, inv, data) -> new WorkerScreenHandler(syncId, inv, data), PacketCodecs.VAR_INT);
 
+  public static final Map<String, Item> GEAR = new LinkedHashMap<>();
+
   public static Identifier id(String path) { return Identifier.of("miniworkers", path); }
 
   @Override public void onInitialize() {
@@ -38,10 +40,16 @@ public class Mod implements ModInitializer {
       TYPES.put(job, type);
       ITEMS.put(job, Registry.register(Registries.ITEM, id(job), new WorkerItem(type)));
     }
+    GEAR.put("capataz", Registry.register(Registries.ITEM, id("capataz"), new WandItem()));
+    for (String g : new String[] {"mochila", "botas", "casco", "guantes", "amuleto"})
+      GEAR.put(g, Registry.register(Registries.ITEM, id(g), new Item(new Item.Settings().maxCount(1))));
     Registry.register(Registries.ITEM_GROUP, id("grupo"), FabricItemGroup.builder()
         .icon(() -> new ItemStack(ITEMS.get("minero")))
         .displayName(Text.translatable("itemGroup.miniworkers"))
-        .entries((ctx, entries) -> ITEMS.values().forEach(entries::add))
+        .entries((ctx, entries) -> {
+          ITEMS.values().forEach(entries::add);
+          GEAR.values().forEach(entries::add);
+        })
         .build());
   }
 }

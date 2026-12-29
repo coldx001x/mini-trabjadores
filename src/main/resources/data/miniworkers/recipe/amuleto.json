@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "category": "misc", "pattern": [" S ", "GEG", " G "], "key": {"S": {"item": "minecraft:string"}, "G": {"item": "minecraft:gold_ingot"}, "E": {"item": "minecraft:emerald"}}, "result": {"id": "miniworkers:amuleto", "count": 1}}

@@ -24,6 +24,7 @@ public class WorkerItem extends Item {
       WorkerEntity worker = type.spawn(world, ctx.getBlockPos().offset(ctx.getSide()), SpawnReason.SPAWN_EGG);
       if (worker == null) return ActionResult.FAIL;
       worker.home = worker.getBlockPos();
+      if (ctx.getPlayer() != null) worker.dir = ctx.getPlayer().getHorizontalFacing();
       NbtComponent data = ctx.getStack().get(DataComponentTypes.CUSTOM_DATA);
       if (data != null) {
         worker.unpack(data.copyNbt());
